@@ -13,7 +13,7 @@ lefthook install
 
 Without mise:
 
-1. Install Go 1.26+
+1. Install Go 1.26 or newer. The repo builds with the toolchain pinned in `go.mod`, which an older Go downloads automatically
 2. Install golangci-lint v2.16.0 (see `.golangci.yml`)
 3. Install lefthook: `go install github.com/evilmartians/lefthook@latest`
 4. Run `lefthook install` to set up git hooks
