@@ -8,7 +8,7 @@
 
 A Go symbol and call-graph database backed by SQLite. Index any Go module and query symbols, callers, callees, blast radius, dead code, interface implementors, and type references — all with structured JSON output designed for programmatic consumption.
 
-> Project page: <https://projects.mioli.dev/gosymdb/> · Blog: <https://blog.mioli.dev> · Author: [Stefano Mioli](https://mioli.dev)
+> Blog: <https://blog.mioli.dev> · Author: [Stefano Mioli](https://mioli.dev)
 
 ## What this is
 
@@ -47,7 +47,7 @@ The cask strips macOS Gatekeeper's quarantine flag post-install so the binary ru
 go install github.com/walkindude/gosymdb@latest
 ```
 
-Requires Go 1.26+ on your machine, since this path builds gosymdb from source. The other install methods in this section (Homebrew, scripted installer, Nix, Linux packages) ship pre-compiled binaries and have no Go dependency at install or runtime.
+Requires Go 1.26 or newer on your machine, since this path builds gosymdb from source with whatever Go you have installed. Release binaries are built with the newer toolchain pinned in `go.mod`. The other install methods in this section (Homebrew, scripted installer, Nix, Linux packages) ship pre-compiled binaries and have no Go dependency at install or runtime.
 
 ### Linux packages (deb / rpm / apk)
 
