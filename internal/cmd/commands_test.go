@@ -1573,6 +1573,11 @@ func TestItem39_HelpSpecsFlagConsistency(t *testing.T) {
 			if f.Hidden {
 				return
 			}
+			// cobra adds --help to a command the first time it executes, so
+			// its presence depends on which tests ran before this one.
+			if f.Name == "help" {
+				return
+			}
 			if !specFlags[f.Name] && !persistentFlags["--"+f.Name] {
 				t.Errorf("helpSpecs[%q]: cobra flag --%s exists on command but missing from helpSpec",
 					specKey, f.Name)

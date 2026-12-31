@@ -23,9 +23,9 @@ Every query supports `--json` for structured output. The full API is enumerated 
 
 ## The freshness loop
 
-The index goes stale the moment source files change. Every JSON response carries an `env.stale_packages` array listing packages whose source has drifted from what's indexed. The check uses a git fast-path (one `git diff` against the commit stamped at index time) with a per-file FNV-64a hash fallback when git isn't usable.
+The index goes stale the moment source files change. Every JSON response carries an `env.stale_packages` array listing packages whose source has drifted from what's indexed. Per-file FNV-64a hashes decide what is stale, so uncommitted edits and untracked files count; when the index was built from a clean checkout, git is asked first which packages are untouched since the indexed commit so they can skip hashing.
 
-Pass `--auto-reindex` to any query command to re-index stale modules in place before the query runs. The check itself is cheap enough to run on every call (sub-second on Kubernetes-scale codebases).
+Pass `--auto-reindex` to any query command to re-index stale modules in place before the query runs. The check itself is cheap enough to run on every call (around a second on Kubernetes-scale codebases).
 
 ## MCP integration
 

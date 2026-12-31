@@ -131,10 +131,6 @@ func execCallees(rs store.ReadStore, db *sql.DB, symbol string, limit int, fuzzy
 	if strings.TrimSpace(symbol) == "" {
 		return errors.New("--symbol is required")
 	}
-	if autoReindex {
-		checkAndAutoReindex(db, false, false)
-	}
-
 	var resolveNote string
 	symbol, resolveNote = resolveSymbolInput(db, symbol, pkg)
 

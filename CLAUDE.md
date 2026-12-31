@@ -92,7 +92,7 @@ For symbol-shaped questions, this sequence is faster and more accurate than read
 Every JSON response carries `env.stale_packages`. When non-empty, the indexed source has drifted from disk. Two recovery shapes:
 
 - Rebuild explicitly: `gosymdb index --root . --force`.
-- Pass `--auto-reindex` on a query, which runs a stale check (git fast-path with file-hash fallback, sub-second on Kubernetes-scale repos) and reindexes affected modules in place before the query runs. Cheap enough to pass on every call.
+- Pass `--auto-reindex` on a query, which runs a stale check (file hashes, with git used to skip untouched packages; around a second on Kubernetes-scale repos) and reindexes affected modules in place before the query runs. Cheap enough to pass on every call.
 
 ## Keeping this file current
 
