@@ -5,6 +5,6 @@
 #   mise install        # fetches go, golangci-lint, lefthook
 #   lefthook install    # wires the pre-commit hooks
 [tools]
-go = "1.26"
-golangci-lint = "2.11.4"
+go = "1.27.5"
+golangci-lint = "2.16.0"
 "ubi:evilmartians/lefthook" = "latest"

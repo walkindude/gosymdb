@@ -52,7 +52,7 @@ jobs:
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v7
         with:
-          version: "v2.11.4"
+          version: "v2.16.0"
 
   nix:
     # Builds the flake on every PR + push to master. Catches vendorHash
