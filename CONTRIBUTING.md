@@ -14,7 +14,7 @@ lefthook install
 Without mise:
 
 1. Install Go 1.26+
-2. Install golangci-lint v2.11.4 (see `.golangci.yml`)
+2. Install golangci-lint v2.16.0 (see `.golangci.yml`)
 3. Install lefthook: `go install github.com/evilmartians/lefthook@latest`
 4. Run `lefthook install` to set up git hooks
 
