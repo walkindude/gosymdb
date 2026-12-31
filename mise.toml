@@ -1,5 +1,6 @@
-# Local dev tools for gosymdb. CI also uses `jdx/mise-action` so the same
-# versions run locally and in GitHub Actions.
+# Local dev tools for gosymdb. CI does not read this file: it takes Go from
+# go.mod and golangci-lint from .github/workflows/ci.yml, so keep the versions
+# here in step with those.
 #
 # Usage:
 #   mise install        # fetches go, golangci-lint, lefthook
@@ -7,4 +8,4 @@
 [tools]
 go = "1.27.5"
 golangci-lint = "2.16.0"
-"ubi:evilmartians/lefthook" = "latest"
+"ubi:evilmartians/lefthook" = "2.3.3"
