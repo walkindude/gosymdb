@@ -35,7 +35,7 @@
           # Bump whenever go.sum changes. The nix CI job catches drift —
           # a stale hash fails the `nix build` step with the expected
           # value printed in the error.
-          vendorHash = "sha256-37JUTzx64CyFIFcaU5Kd5AM273ObFHPVKesf9hSKTkw=";
+          vendorHash = "sha256-DsBeDbSiItBlY2UrDwAmLIJQqryBFp8eQzuJicltV68=";
 
           ldflags = [
             "-s"
