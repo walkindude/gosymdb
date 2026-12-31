@@ -146,7 +146,7 @@ $ gosymdb find --q Store --json | jq '.env.stale_packages'
 ["github.com/you/repo/store"]
 ```
 
-Pass `--auto-reindex` to any query command and stale modules get re-indexed in place before the query runs. The staleness check itself is cheap enough to run on every call: a git fast-path uses `git diff` against the commit stamped at index time (one subprocess for the whole repo, sub-second on Kubernetes-scale codebases), with a per-file FNV-64a hash fallback for when git isn't usable.
+Pass `--auto-reindex` to any query command and stale modules get re-indexed in place before the query runs. The staleness check itself is cheap enough to run on every call. Per-file FNV-64a hashes are the authority on what is stale, so uncommitted edits and untracked files count. When the index was built from a clean checkout, git is asked first (one `git diff` and one `git ls-files` for the whole repo) which packages are untouched since the indexed commit, and only the rest are hashed. Either way the check stays around a second on Kubernetes-scale codebases.
 
 ```bash
 gosymdb callers --symbol 'github.com/you/repo/store.Open' --auto-reindex --json

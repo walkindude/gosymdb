@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -634,6 +635,21 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	return nil
 }
 
+// freshnessTrackedFiles returns the files whose hashes decide whether pkg's
+// index is still current: the files that were compiled, plus the Go files
+// that build constraints excluded. The excluded ones are tracked because
+// staleness detection must tell them apart from files added after indexing,
+// and because editing one can change its constraint and so what compiles.
+func freshnessTrackedFiles(pkg *packages.Package) []string {
+	files := slices.Clone(pkg.CompiledGoFiles)
+	for _, f := range pkg.IgnoredFiles {
+		if strings.HasSuffix(f, ".go") {
+			files = append(files, f)
+		}
+	}
+	return files
+}
+
 // writePackageMeta upserts package metadata and computes per-file hashes
 // using a bounded worker pool.
 func (r *indexRun) writePackageMeta() {
@@ -653,7 +669,7 @@ func (r *indexRun) writePackageMeta() {
 	}
 	var jobs []hashJob
 	for _, pkg := range r.pkgs {
-		for _, f := range pkg.CompiledGoFiles {
+		for _, f := range freshnessTrackedFiles(pkg) {
 			jobs = append(jobs, hashJob{pkgPath: pkg.PkgPath, file: f})
 		}
 	}
@@ -680,7 +696,7 @@ func (r *indexRun) writePackageMeta() {
 	idx := 0
 	for _, pkg := range r.pkgs {
 		pfr := &pkgFileResult{}
-		for range pkg.CompiledGoFiles {
+		for range freshnessTrackedFiles(pkg) {
 			pfr.files = append(pfr.files, results[idx])
 			idx++
 		}

@@ -86,11 +86,7 @@ func runIndex(dbPath, root string, enableCGO, force, withTests, asJSON, benchJSO
 
 	counts := indexAllModules(db, modules, enableCGO, withTests)
 
-	indexedCommit := captureGitCommit(absRoot)
-	if _, err := db.Exec(`INSERT INTO index_meta(tool_version, go_version, indexed_at, root, warnings, indexed_commit) VALUES (?, ?, ?, ?, ?, ?)`,
-		Version, runtime.Version(), time.Now().UTC().Format(time.RFC3339), absRoot, counts.warnings, indexedCommit); err != nil {
-		log.Printf("warn: index_meta insert: %v", err)
-	}
+	recordIndexRun(db, absRoot, counts.warnings)
 
 	log.Printf("done: %d modules, %d symbols, %d calls, %d unresolved, %d type_refs",
 		len(modules), counts.symbols, counts.calls, counts.unresolved, counts.typeRefs)
@@ -173,10 +169,32 @@ func indexAllModules(db *sql.DB, modules []string, enableCGO, withTests bool) in
 	return c
 }
 
-func captureGitCommit(absRoot string) string {
-	gitCmd := exec.Command("git", "rev-parse", "HEAD")
-	gitCmd.Dir = absRoot
-	out, err := gitCmd.Output()
+// recordIndexRun stamps the index with when it was built and which commit it
+// reflects. Staleness detection reads the newest stamp, so every code path
+// that brings the index up to date has to write one.
+func recordIndexRun(db *sql.DB, absRoot string, warnings int) {
+	if _, err := db.Exec(`INSERT INTO index_meta(tool_version, go_version, indexed_at, root, warnings, indexed_commit) VALUES (?, ?, ?, ?, ?, ?)`,
+		Version, runtime.Version(), time.Now().UTC().Format(time.RFC3339), absRoot, warnings, commitReflectedByIndex(absRoot)); err != nil {
+		log.Printf("warn: index_meta insert: %v", err)
+	}
+}
+
+// commitReflectedByIndex returns HEAD when the Go sources under absRoot match
+// it exactly, and "" otherwise (not a git repository, or uncommitted Go
+// changes). An index built over uncommitted edits does not describe any
+// commit; recording HEAD for it would make the index look fresh once those
+// edits are discarded. With no commit recorded, staleness detection compares
+// file hashes instead.
+func commitReflectedByIndex(absRoot string) string {
+	status := exec.Command("git", "status", "--porcelain", "--untracked-files=all", "--", "*.go")
+	status.Dir = absRoot
+	dirty, err := status.Output()
+	if err != nil || len(strings.TrimSpace(string(dirty))) > 0 {
+		return ""
+	}
+	head := exec.Command("git", "rev-parse", "HEAD")
+	head.Dir = absRoot
+	out, err := head.Output()
 	if err != nil {
 		return ""
 	}

@@ -68,9 +68,8 @@ func collectEnv(dbPath string) envBlock {
 		Git:  collectGitEnv(),
 	}
 
-	// Populate stale_packages when a DB is available. The git fast-path in
-	// StalePackagesStore runs git diff once and checks all packages against the
-	// cached result — fast even on large repos (sub-second on kubernetes).
+	// Populate stale_packages when a DB is available. The check is cheap
+	// enough for every response, even on Kubernetes-sized repositories.
 	if dbPath != "" {
 		rs, err := sqlite.Open(dbPath)
 		if err == nil {

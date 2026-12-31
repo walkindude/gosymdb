@@ -56,10 +56,6 @@ func execDead(rs store.ReadStore, db *sql.DB, kind, pkg string, limit int, inclu
 		return err
 	}
 
-	if autoReindex {
-		checkAndAutoReindex(db, false, false)
-	}
-
 	ctx := context.Background()
 	res, err := rs.DeadSymbols(ctx, store.DeadOpts{
 		Kind:            kind,

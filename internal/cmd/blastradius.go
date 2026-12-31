@@ -135,10 +135,6 @@ func execBlastRadius(rs store.ReadStore, db *sql.DB, symbol string, depth int, f
 		depth = 10
 	}
 
-	if autoReindex {
-		checkAndAutoReindex(db, false, false)
-	}
-
 	rawSymbol := symbol
 	var resolveNote string
 	symbol, resolveNote = resolveSymbolInput(db, symbol, pkg)

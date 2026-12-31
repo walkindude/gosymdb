@@ -169,10 +169,6 @@ func execCallers(rs store.ReadStore, db *sql.DB, symbol string, limit int, fuzzy
 	}
 	depth = clampCallersDepth(depth)
 
-	if autoReindex {
-		checkAndAutoReindex(db, false, false)
-	}
-
 	rawSymbol := symbol
 	var resolveNote string
 	symbol, resolveNote = resolveSymbolInput(db, symbol, pkg)

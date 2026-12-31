@@ -83,60 +83,60 @@ func TestDiscoverDBDeepNesting(t *testing.T) {
 	}
 }
 
-// — isDBExemptCmd ——————————————————————————————————————————————————————————
+// — queriesIndex ————————————————————————————————————————————————————————————
 
-// TestIsDBExemptCmdRootIsExempt ensures the root command (no parent) is exempt
+// TestQueriesIndex_RootDoesNot ensures the root command (no parent) is exempt
 // from the no-DB-found error so that `gosymdb` with no args shows help rather
 // than failing with "no database found".
-func TestIsDBExemptCmdRootIsExempt(t *testing.T) {
+func TestQueriesIndex_RootDoesNot(t *testing.T) {
 	root := &cobra.Command{Use: "gosymdb"}
-	if !isDBExemptCmd(root) {
+	if queriesIndex(root) {
 		t.Error("root command (no parent) must be exempt from no-DB check")
 	}
 }
 
-func TestIsDBExemptCmdIndexIsExempt(t *testing.T) {
+func TestQueriesIndex_IndexDoesNot(t *testing.T) {
 	root := &cobra.Command{Use: "gosymdb"}
 	sub := &cobra.Command{Use: "index"}
 	root.AddCommand(sub)
-	if !isDBExemptCmd(sub) {
+	if queriesIndex(sub) {
 		t.Error("'index' subcommand must be exempt")
 	}
 }
 
-func TestIsDBExemptCmdVersionIsExempt(t *testing.T) {
+func TestQueriesIndex_VersionDoesNot(t *testing.T) {
 	root := &cobra.Command{Use: "gosymdb"}
 	sub := &cobra.Command{Use: "version"}
 	root.AddCommand(sub)
-	if !isDBExemptCmd(sub) {
+	if queriesIndex(sub) {
 		t.Error("'version' subcommand must be exempt")
 	}
 }
 
-func TestIsDBExemptCmdAgentContextIsExempt(t *testing.T) {
+func TestQueriesIndex_AgentContextDoesNot(t *testing.T) {
 	root := &cobra.Command{Use: "gosymdb"}
 	sub := &cobra.Command{Use: "agent-context"}
 	root.AddCommand(sub)
-	if !isDBExemptCmd(sub) {
+	if queriesIndex(sub) {
 		t.Error("'agent-context' subcommand must be exempt")
 	}
 }
 
-func TestIsDBExemptCmdHelpIsExempt(t *testing.T) {
+func TestQueriesIndex_HelpDoesNot(t *testing.T) {
 	root := &cobra.Command{Use: "gosymdb"}
 	sub := &cobra.Command{Use: "help"}
 	root.AddCommand(sub)
-	if !isDBExemptCmd(sub) {
+	if queriesIndex(sub) {
 		t.Error("'help' subcommand must be exempt so gosymdb help works without a database")
 	}
 }
 
-func TestIsDBExemptCmdReadCommandIsNotExempt(t *testing.T) {
+func TestQueriesIndex_ReadCommandsDo(t *testing.T) {
 	root := &cobra.Command{Use: "gosymdb"}
 	for _, name := range []string{"find", "callers", "callees", "def", "health", "dead", "blast-radius", "packages", "implementors"} {
 		sub := &cobra.Command{Use: name}
 		root.AddCommand(sub)
-		if isDBExemptCmd(sub) {
+		if !queriesIndex(sub) {
 			t.Errorf("read command %q must NOT be exempt from no-DB check", name)
 		}
 	}

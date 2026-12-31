@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"database/sql"
 	"fmt"
 	"log"
 	"os"
@@ -10,6 +9,7 @@ import (
 	"time"
 
 	"github.com/walkindude/gosymdb/indexer"
+	"github.com/walkindude/gosymdb/store/sqlite"
 
 	"github.com/spf13/cobra"
 	// Driver registered by store/sqlite/driver_*.go (build-tag selected).
@@ -93,32 +93,13 @@ func init() {
 	rootCmd.PersistentFlags().BoolVar(&autoReindex, "auto-reindex", false, "automatically detect and re-index stale packages before query execution (uses git fast-path when available, falls back to file-hash comparison)")
 
 	rootCmd.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
-		dbFlag := cmd.Root().PersistentFlags().Lookup("db")
-		// Only auto-discover when --db was not explicitly provided by the user.
-		// If the user set --db to a non-existent path, respect that (don't
-		// silently swap it for a parent directory's DB).
-		if dbFlag.Changed {
-			return nil
+		if err := resolveDBFlag(cmd); err != nil {
+			return err
 		}
-		dbPath := dbFlag.Value.String()
-		// If the default DB already exists in CWD, nothing to do.
-		if _, err := os.Stat(dbPath); err == nil {
-			return nil
-		}
-		// Walk up from CWD looking for gosymdb.sqlite.
-		cwd, err := os.Getwd()
-		if err != nil {
-			return nil // non-fatal
-		}
-		discovered := discoverDB(cwd, dbPath)
-		if discovered != dbPath {
-			_ = dbFlag.Value.Set(discovered)
-			return nil
-		}
-		// No DB found anywhere — error for read commands; exempt commands that
-		// don't need a DB or create one.
-		if !isDBExemptCmd(cmd) {
-			return fmt.Errorf("no database found (searched from %s to filesystem root); use --db to specify one or run: gosymdb index --root . --db gosymdb.sqlite", cwd)
+		// Done here, for every command at once, so that a query command
+		// cannot accept --auto-reindex and then answer from a stale index.
+		if autoReindex && queriesIndex(cmd) {
+			reindexStaleModules(cmd.Root().PersistentFlags().Lookup("db").Value.String())
 		}
 		return nil
 	}
@@ -150,21 +131,81 @@ func init() {
 	rootCmd.AddCommand(newCLIBridgeManifestCmd())
 }
 
-// isDBExemptCmd returns true for commands that do not require a database to be
-// present: commands that create the DB (index), print static info (version,
-// agent-context), and the root command itself (runs emitAgentHelp when invoked
-// with no subcommand — no DB needed).
-func isDBExemptCmd(cmd *cobra.Command) bool {
-	name := cmd.Name()
-	return name == "index" || name == "version" || name == "agent-context" || name == "help" ||
-		name == "cli-bridge-manifest" ||
-		cmd.Parent() == nil
+// resolveDBFlag points --db at the database to use: the explicit value when
+// one was given, otherwise the nearest gosymdb.sqlite in the working directory
+// or its ancestors.
+func resolveDBFlag(cmd *cobra.Command) error {
+	dbFlag := cmd.Root().PersistentFlags().Lookup("db")
+	// Only auto-discover when --db was not explicitly provided by the user.
+	// If the user set --db to a non-existent path, respect that (don't
+	// silently swap it for a parent directory's DB).
+	if dbFlag.Changed {
+		return nil
+	}
+	dbPath := dbFlag.Value.String()
+	// If the default DB already exists in CWD, nothing to do.
+	if _, err := os.Stat(dbPath); err == nil {
+		return nil
+	}
+	// Walk up from CWD looking for gosymdb.sqlite.
+	cwd, err := os.Getwd()
+	if err != nil {
+		return nil // non-fatal
+	}
+	discovered := discoverDB(cwd, dbPath)
+	if discovered != dbPath {
+		_ = dbFlag.Value.Set(discovered)
+		return nil
+	}
+	// No DB found anywhere: an error only for commands that read one.
+	if queriesIndex(cmd) {
+		return fmt.Errorf("no database found (searched from %s to filesystem root); use --db to specify one or run: gosymdb index --root . --db gosymdb.sqlite", cwd)
+	}
+	return nil
 }
 
-// checkAndAutoReindex detects stale packages and re-indexes the affected
-// modules. Called by query commands when --auto-reindex is set.
-func checkAndAutoReindex(db *sql.DB, enableCGO, withTests bool) {
-	stale, err := indexer.StalePackages(db)
+// queriesIndex reports whether cmd answers from an existing index. Everything
+// else builds the index, prints static information, generates shell
+// completion, or records usage, and must work where no database exists.
+// A command is assumed to query the index unless it is listed here, so a new
+// query command gets database discovery and --auto-reindex without opting in.
+func queriesIndex(cmd *cobra.Command) bool {
+	if cmd.Parent() == nil {
+		return false // bare `gosymdb` prints the agent help spec
+	}
+	// Judge by the top-level command: cobra's `completion` and `help` do their
+	// work in subcommands named after the shell or topic.
+	top := cmd
+	for top.Parent().Parent() != nil {
+		top = top.Parent()
+	}
+	switch top.Name() {
+	case "index", "version", "agent-context", "cli-bridge-manifest", "log-tool-use", "completion", "help":
+		return false
+	}
+	return true
+}
+
+// reindexStaleModules brings the index at dbPath up to date with the source
+// on disk: it re-indexes every module that owns a stale package, then stamps
+// the index so the next staleness check starts from the refreshed state.
+//
+// Failures are reported on stderr and the query still runs: its response
+// carries env.stale_packages, which keeps telling the caller the index is
+// behind.
+func reindexStaleModules(dbPath string) {
+	if _, err := os.Stat(dbPath); err != nil {
+		return // the command itself reports the missing database
+	}
+	st, err := sqlite.Open(dbPath)
+	if err != nil {
+		log.Printf("auto-reindex: open %s: %v", dbPath, err)
+		return
+	}
+	defer st.Close()
+	db := sqlite.UnwrapDB(st)
+
+	stale, err := indexer.StalePackagesStore(st)
 	if err != nil {
 		log.Printf("auto-reindex: stale check: %v", err)
 		return
@@ -173,23 +214,35 @@ func checkAndAutoReindex(db *sql.DB, enableCGO, withTests bool) {
 		return
 	}
 
-	// Group stale packages by module_root.
 	moduleRoots := map[string]bool{}
 	for _, pkgPath := range stale {
 		var modRoot string
-		err := db.QueryRow(`SELECT module_root FROM package_meta WHERE package_path = ? LIMIT 1`, pkgPath).Scan(&modRoot)
-		if err != nil {
+		if err := db.QueryRow(`SELECT module_root FROM package_meta WHERE package_path = ? LIMIT 1`, pkgPath).Scan(&modRoot); err != nil {
 			continue
 		}
 		moduleRoots[modRoot] = true
 	}
 
+	failed := 0
 	for mod := range moduleRoots {
 		log.Printf("auto-reindex: re-indexing stale module %s", mod)
-		if _, _, _, _, err := indexer.IndexModule(db, mod, enableCGO, withTests); err != nil {
+		if _, _, _, _, err := indexer.IndexModule(db, mod, false, false); err != nil {
+			failed++
 			log.Printf("auto-reindex: module %s: %v", mod, err)
 		}
 	}
+	if failed > 0 {
+		// Leave the old stamp in place: a new one would vouch for modules
+		// that were not refreshed.
+		return
+	}
+
+	var indexRoot string
+	if err := db.QueryRow(`SELECT root FROM index_meta ORDER BY id DESC LIMIT 1`).Scan(&indexRoot); err != nil {
+		log.Printf("auto-reindex: index root unknown, staleness stamp not updated: %v", err)
+		return
+	}
+	recordIndexRun(db, indexRoot, 0)
 }
 
 // setJSONHelpFunc overrides cmd's HelpFunc so that --help --json emits the

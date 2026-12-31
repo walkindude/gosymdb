@@ -5,12 +5,33 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/walkindude/gosymdb/store/sqlite"
 )
+
+// stalePackagesAt runs the staleness check against the index at dbPath.
+func stalePackagesAt(t *testing.T, dbPath string) []string {
+	t.Helper()
+	st, err := sqlite.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	defer st.Close()
+	stale, err := StalePackagesStore(st)
+	if err != nil {
+		t.Fatalf("StalePackagesStore: %v", err)
+	}
+	return stale
+}
+
+func packageIsStale(t *testing.T, dbPath, packagePath string) bool {
+	t.Helper()
+	return slices.Contains(stalePackagesAt(t, dbPath), packagePath)
+}
 
 // copyDir recursively copies src to dst, preserving directory structure.
 func copyDir(t *testing.T, src, dst string) {
@@ -824,7 +845,7 @@ func TestFileHashesStoredAtIndexTime(t *testing.T) {
 }
 
 // TestIsPackageStaleNotStale verifies that immediately after indexing,
-// IsPackageStale returns false for all packages.
+// no package is reported stale for all packages.
 func TestIsPackageStaleNotStale(t *testing.T) {
 	moduleRoot, err := filepath.Abs(filepath.Join("..", "testdata", "samplemod"))
 	if err != nil {
@@ -872,18 +893,15 @@ func TestIsPackageStaleNotStale(t *testing.T) {
 	}
 
 	for _, pkgPath := range pkgs {
-		stale, err := IsPackageStale(db, moduleRoot, pkgPath)
-		if err != nil {
-			t.Fatalf("IsPackageStale(%s): %v", pkgPath, err)
-		}
+		stale := packageIsStale(t, dbPath, pkgPath)
 		if stale {
-			t.Errorf("IsPackageStale(%s) = true immediately after indexing, want false", pkgPath)
+			t.Errorf("%s is stale immediately after indexing, want false", pkgPath)
 		}
 	}
 }
 
 // TestIsPackageStaleDetectsModifiedFile verifies that modifying a .go file
-// causes IsPackageStale to return true for the affected package.
+// makes the affected package stale for the affected package.
 func TestIsPackageStaleDetectsModifiedFile(t *testing.T) {
 	srcRoot, err := filepath.Abs(filepath.Join("..", "testdata", "samplemod"))
 	if err != nil {
@@ -921,17 +939,14 @@ func TestIsPackageStaleDetectsModifiedFile(t *testing.T) {
 	}
 	f.Close()
 
-	stale, err := IsPackageStale(db, modRoot, "example.com/samplemod/alpha")
-	if err != nil {
-		t.Fatalf("IsPackageStale: %v", err)
-	}
+	stale := packageIsStale(t, dbPath, "example.com/samplemod/alpha")
 	if !stale {
-		t.Errorf("IsPackageStale = false after modifying alpha.go, want true")
+		t.Errorf("package not stale after modifying alpha.go, want true")
 	}
 }
 
 // TestIsPackageStaleDetectsDeletedFile verifies that removing a .go file
-// causes IsPackageStale to return true for the affected package.
+// makes the affected package stale for the affected package.
 func TestIsPackageStaleDetectsDeletedFile(t *testing.T) {
 	srcRoot, err := filepath.Abs(filepath.Join("..", "testdata", "samplemod"))
 	if err != nil {
@@ -963,17 +978,14 @@ func TestIsPackageStaleDetectsDeletedFile(t *testing.T) {
 		t.Fatalf("remove alpha.go: %v", err)
 	}
 
-	stale, err := IsPackageStale(db, modRoot, "example.com/samplemod/alpha")
-	if err != nil {
-		t.Fatalf("IsPackageStale: %v", err)
-	}
+	stale := packageIsStale(t, dbPath, "example.com/samplemod/alpha")
 	if !stale {
-		t.Errorf("IsPackageStale = false after deleting alpha.go, want true")
+		t.Errorf("package not stale after deleting alpha.go, want true")
 	}
 }
 
 // TestIsPackageStaleDetectsAddedFile verifies that adding a new .go file
-// causes IsPackageStale to return true (caught by file count mismatch).
+// makes the affected package stale (caught by file count mismatch).
 func TestIsPackageStaleDetectsAddedFile(t *testing.T) {
 	srcRoot, err := filepath.Abs(filepath.Join("..", "testdata", "samplemod"))
 	if err != nil {
@@ -1005,16 +1017,109 @@ func TestIsPackageStaleDetectsAddedFile(t *testing.T) {
 		t.Fatalf("write extra_added.go: %v", err)
 	}
 
-	stale, err := IsPackageStale(db, modRoot, "example.com/samplemod/alpha")
-	if err != nil {
-		t.Fatalf("IsPackageStale: %v", err)
-	}
+	stale := packageIsStale(t, dbPath, "example.com/samplemod/alpha")
 	if !stale {
-		t.Errorf("IsPackageStale = false after adding extra_added.go, want true")
+		t.Errorf("package not stale after adding extra_added.go, want true")
 	}
 }
 
-// TestStalePackages verifies that StalePackages returns an empty slice when
+// indexSamplemodWithExcludedFile indexes a copy of samplemod whose beta
+// package holds a file that build constraints keep out of compilation, and
+// returns that file's path and the DB path.
+func indexSamplemodWithExcludedFile(t *testing.T) (excludedFile, dbPath string) {
+	t.Helper()
+	srcRoot, err := filepath.Abs(filepath.Join("..", "testdata", "samplemod"))
+	if err != nil {
+		t.Fatalf("abs module root: %v", err)
+	}
+	tmpDir := t.TempDir()
+	modRoot := filepath.Join(tmpDir, "samplemod")
+	copyDir(t, srcRoot, modRoot)
+	excludedFile = filepath.Join(modRoot, "beta", "excluded.go")
+	if err := os.WriteFile(excludedFile, []byte("//go:build never_enabled_tag\n\npackage beta\n"), 0o644); err != nil {
+		t.Fatalf("write excluded.go: %v", err)
+	}
+
+	dbPath = filepath.Join(tmpDir, "symdb.sqlite")
+	db, err := sql.Open(sqlite.DriverName, dbPath)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer db.Close()
+	if err := EnsureSchema(db); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+	if _, _, _, _, err := IndexModule(db, modRoot, false, false); err != nil {
+		t.Fatalf("index module: %v", err)
+	}
+	return excludedFile, dbPath
+}
+
+// A file excluded by build constraints (another OS, an unset tag) is never
+// compiled, but it is not a file added since indexing either. Mistaking it
+// for one leaves the package stale forever, so --auto-reindex re-indexes on
+// every query.
+func TestStaleness_BuildConstrainedFileDoesNotMakeFreshIndexStale(t *testing.T) {
+	_, dbPath := indexSamplemodWithExcludedFile(t)
+
+	if packageIsStale(t, dbPath, "example.com/samplemod/beta") {
+		t.Errorf("beta is stale immediately after indexing; its build-constrained file was treated as newly added")
+	}
+}
+
+// Editing an excluded file can change its build constraint, and with it what
+// the package compiles, so the edit has to be noticed.
+func TestStaleness_EditingBuildConstrainedFileIsStale(t *testing.T) {
+	excludedFile, dbPath := indexSamplemodWithExcludedFile(t)
+
+	if err := os.WriteFile(excludedFile, []byte("package beta\n\nfunc NowCompiled() {}\n"), 0o644); err != nil {
+		t.Fatalf("rewrite excluded.go: %v", err)
+	}
+
+	if !packageIsStale(t, dbPath, "example.com/samplemod/beta") {
+		t.Errorf("beta not stale after its build-constrained file lost the constraint")
+	}
+}
+
+// A package made only of _test.go files has no files to track when tests are
+// not indexed. Reading "no tracked files" as "stale" keeps such packages
+// stale forever, so --auto-reindex re-indexes on every query.
+func TestStaleness_TestOnlyPackageDoesNotMakeFreshIndexStale(t *testing.T) {
+	srcRoot, err := filepath.Abs(filepath.Join("..", "testdata", "samplemod"))
+	if err != nil {
+		t.Fatalf("abs module root: %v", err)
+	}
+	tmpDir := t.TempDir()
+	modRoot := filepath.Join(tmpDir, "samplemod")
+	copyDir(t, srcRoot, modRoot)
+	testOnlyDir := filepath.Join(modRoot, "testonly")
+	if err := os.MkdirAll(testOnlyDir, 0o755); err != nil {
+		t.Fatalf("mkdir testonly: %v", err)
+	}
+	testSrc := "package testonly\n\nimport \"testing\"\n\nfunc TestNothing(t *testing.T) {}\n"
+	if err := os.WriteFile(filepath.Join(testOnlyDir, "only_test.go"), []byte(testSrc), 0o644); err != nil {
+		t.Fatalf("write only_test.go: %v", err)
+	}
+
+	dbPath := filepath.Join(tmpDir, "symdb.sqlite")
+	db, err := sql.Open(sqlite.DriverName, dbPath)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer db.Close()
+	if err := EnsureSchema(db); err != nil {
+		t.Fatalf("ensure schema: %v", err)
+	}
+	if _, _, _, _, err := IndexModule(db, modRoot, false, false); err != nil {
+		t.Fatalf("index module: %v", err)
+	}
+
+	if stale := stalePackagesAt(t, dbPath); len(stale) != 0 {
+		t.Errorf("stale packages immediately after indexing = %v, want none", stale)
+	}
+}
+
+// TestStalePackages verifies that StalePackagesStore returns an empty slice when
 // nothing has changed, and returns the modified package after a change.
 func TestStalePackages(t *testing.T) {
 	srcRoot, err := filepath.Abs(filepath.Join("..", "testdata", "samplemod"))
@@ -1042,10 +1147,7 @@ func TestStalePackages(t *testing.T) {
 	}
 
 	// Immediately after indexing, no packages should be stale.
-	stale, err := StalePackages(db)
-	if err != nil {
-		t.Fatalf("StalePackages: %v", err)
-	}
+	stale := stalePackagesAt(t, dbPath)
 	if len(stale) != 0 {
 		t.Errorf("StalePackages returned %d stale package(s) immediately after indexing, want 0: %v", len(stale), stale)
 	}
@@ -1062,10 +1164,7 @@ func TestStalePackages(t *testing.T) {
 	}
 	f.Close()
 
-	stale, err = StalePackages(db)
-	if err != nil {
-		t.Fatalf("StalePackages after modification: %v", err)
-	}
+	stale = stalePackagesAt(t, dbPath)
 
 	found := false
 	for _, pkg := range stale {
